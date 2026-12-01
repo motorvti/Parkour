@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Sky Parkour 3D</title>
 <style>
 :root{--ink:#fff;--panel:rgba(14,20,44,.88);--acc:#ffc233}
@@ -24,6 +25,9 @@ canvas{position:fixed;inset:0;display:block}
 small{opacity:.75}
 body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 .card{touch-action:pan-y}
+.card input[type=text]{padding:8px;border-radius:8px;border:0;font-size:16px;width:100%;box-sizing:border-box}
+#rot{display:none;position:fixed;inset:0;z-index:50;background:#0b1230;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-size:18px;padding:24px}
+@media (orientation:portrait) and (pointer:coarse){#rot{display:flex}}
 #touch{display:none}
 #joy{position:fixed;left:calc(24px + env(safe-area-inset-left,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.5);touch-action:none}
 #knob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.75);pointer-events:none}
@@ -32,6 +36,7 @@ body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-
 <div id="hud"><span id="hl"></span><span id="hh"></span><span id="hp"></span><button id="bm">Menú</button></div>
 <div id="msg"></div>
 <div id="hint">WASD / flechas: mover · ESPACIO: saltar (con alas, mantenlo en el aire para planear) · Arrastra el ratón o Q/E: cámara</div>
+<div id="rot"><div style="font-size:56px">↻</div>Gira el móvil para jugar en horizontal</div>
 <div id="touch"><div id="joy"><div id="knob"></div></div><button id="jbtn">SALTAR</button></div>
 <div class="ov" id="ov"><div class="card" id="card"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -39,6 +44,7 @@ body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-
 const $=id=>document.getElementById(id),R=(a,b)=>a+Math.random()*(b-a);
 let save={max:1,pts:0,up:{spring:0,jump:0,wings:0,speed:0}};
 try{const s=JSON.parse(localStorage.getItem('skypk2'));if(s&&s.up)save=s}catch(e){}
+save.name=save.name||'Jugador';save.skin=save.skin||0;save.sens=save.sens||1;save.inv=!!save.inv;
 const persist=()=>{try{localStorage.setItem('skypk2',JSON.stringify(save))}catch(e){}};
 const UP={spring:['Muelles','Trampolines: +12% de impulso por nivel'],jump:['Potencia de salto','+8% de altura de salto por nivel'],wings:['Alas','Planea manteniendo ESPACIO en el aire'],speed:['Botas veloces','+6% de velocidad por nivel']};
 
@@ -53,7 +59,7 @@ addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProje
 // jugador
 const pm=new THREE.Group(),L1=m=>new THREE.MeshLambertMaterial({color:m});
 const part=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),L1(c));m.position.set(x,y,z);pm.add(m);return m};
-part(.7,.9,.45,0x2979ff,0,.85,0);part(.5,.5,.5,0xffcc99,0,1.55,0);part(.6,.45,.4,0x263238,0,.22,0);part(.5,.1,.1,0xffffff,0,1.6,.26);
+const body=part(.7,.9,.45,0x2979ff,0,.85,0);part(.5,.5,.5,0xffcc99,0,1.55,0);part(.6,.45,.4,0x263238,0,.22,0);part(.5,.1,.1,0xffffff,0,1.6,.26);
 const wings=new THREE.Group(),wl=new THREE.Mesh(new THREE.BoxGeometry(1.3,.06,.55),L1(0xffffff)),wr=wl.clone();
 wl.position.set(-.75,0,0);wr.position.set(.75,0,0);const wlg=new THREE.Group(),wrg=new THREE.Group();wlg.add(wl);wrg.add(wr);wlg.position.set(-.3,1.1,-.3);wrg.position.set(.3,1.1,-.3);wings.add(wlg,wrg);pm.add(wings);
 scene.add(pm);
@@ -128,7 +134,7 @@ addEventListener('keyup',e=>K[e.code]=0);
 // cámara: arrastrar (ratón o dedo)
 const cv=ren.domElement;let cpid=null,lx=0,ly=0;cv.style.touchAction='none';
 cv.addEventListener('pointerdown',e=>{if(cpid===null){cpid=e.pointerId;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId)}});
-cv.addEventListener('pointermove',e=>{if(e.pointerId===cpid){yaw-=(e.clientX-lx)*.006;pitch=Math.min(1.25,Math.max(.1,pitch+(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY}});
+cv.addEventListener('pointermove',e=>{if(e.pointerId===cpid){yaw-=(e.clientX-lx)*.006*save.sens;pitch=Math.min(1.25,Math.max(.1,pitch+(e.clientY-ly)*.005*save.sens*(save.inv?-1:1)));lx=e.clientX;ly=e.clientY}});
 const endc=e=>{if(e.pointerId===cpid)cpid=null};cv.addEventListener('pointerup',endc);cv.addEventListener('pointercancel',endc);
 // controles táctiles: joystick + botón de salto
 const T={x:0,z:0},joy=$('joy'),knob=$('knob'),jbtn=$('jbtn');let jpid=null;
@@ -139,7 +145,8 @@ const jend=e=>{if(e.pointerId===jpid){jpid=null;T.x=T.z=0;knob.style.transform='
 joy.addEventListener('pointerup',jend);joy.addEventListener('pointercancel',jend);
 jbtn.addEventListener('pointerdown',e=>{if(!K.Space)jb=.15;K.Space=1;jbtn.setPointerCapture(e.pointerId)});
 const jup=()=>{K.Space=0};jbtn.addEventListener('pointerup',jup);jbtn.addEventListener('pointercancel',jup);
-if(navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').matches||'ontouchstart' in window){$('touch').style.display='block';$('hint').style.display='none'}
+const TOUCH=navigator.maxTouchPoints>0||matchMedia('(pointer:coarse)').matches||'ontouchstart' in window;
+if(TOUCH){$('touch').style.display='block';$('hint').style.display='none'}
 
 function update(dt){
   const p=P.p,v=P.v;P.cd-=dt;jb-=dt;P.coy-=dt;
@@ -174,15 +181,33 @@ function update(dt){
 function win(){
   const bonus=100*lv.L;save.pts+=bonus;const done=cur===10;
   if(!done){cur++;save.max=Math.max(save.max,cur)}
-  persist();playing=false;shopFrom='win';
+  persist();playing=false;inGame=false;shopFrom='win';
   shop(done?'¡Completaste los 10 niveles!':`¡Nivel ${lv.L} completado!`,`Bonus de nivel: +${bonus} puntos`);
 }
 
 // ---------- menús ----------
 let shopFrom='menu',shopT='',shopS='';const ov=$('ov');
+let inGame=false;
+const SK=[['Azul',0x2979ff],['Rojo',0xe53935],['Verde',0x43a047],['Naranja',0xfb8c00],['Morado',0x8e24aa],['Rosa',0xec407a],['Negro',0x333a45],['Blanco',0xf2f2f2]];
+const LN=['Despegue','Ascenso','Brisa','Cumbre','Nubes','Tormenta','Altura','Aguja','Estratosfera','Cima'];
+const hex=n=>'#'+n.toString(16).padStart(6,'0');
+function applySkin(){body.material.color.setHex(SK[save.skin][1])}
+function saveName(){const n=$('nm');if(n){save.name=n.value.trim().slice(0,12)||'Jugador';persist()}}
+function resume(){saveName();playing=true;ov.style.display='none'}
 function menu(){
+  playing=false;ov.style.display='flex';let o='';for(let i=1;i<=save.max;i++)o+=`<option value="${i}" ${i===cur?'selected':''}>Nivel ${i} · ${LN[i-1]}</option>`;
+  $('card').innerHTML=`<h2>Sky Parkour 3D <small>v3</small></h2><p><small>10 niveles · trampolines · tirolinas · mejoras</small></p><p>Tu nombre<br><input type="text" id="nm" maxlength="12" value="${save.name}"></p>${inGame?'<button onclick="resume()">Continuar</button>':''}<p><select id="ls">${o}</select> <small>${save.max}/10 desbloqueados</small></p><button onclick="startSel()">Jugar</button><button class="g" onclick="saveName();skinView()">Tu aspecto</button><button class="g" onclick="saveName();optView()">Opciones</button><button class="g" onclick="saveName();shopFrom='menu';shop('Tienda','')">Tienda (${save.pts} pts)</button><button class="g" id="rb" onclick="resetAll()">Borrar progreso</button>`;
+}
+function skinView(){
+  $('card').innerHTML=`<h2>Tu aspecto</h2><p><small>Así te verán en la partida.</small></p><div style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0">${SK.map((s,i)=>`<button title="${s[0]}" onclick="pickSkin(${i})" style="width:48px;height:48px;border-radius:50%;padding:0;margin:0;background:${hex(s[1])};border:3px solid ${i===save.skin?'#fff':'transparent'}"></button>`).join('')}</div><button class="g" onclick="pickSkin(Math.floor(Math.random()*SK.length))">Aleatorio</button><button onclick="menu()">Listo</button>`;
+}
+function pickSkin(i){save.skin=i;applySkin();persist();skinView()}
+function optView(){
+  $('card').innerHTML=`<h2>Opciones</h2><p>Sensibilidad de la cámara: <b id="sv">${save.sens.toFixed(1)}</b><br><input type="range" min="0.5" max="2" step="0.1" value="${save.sens}" style="width:100%" oninput="save.sens=+this.value;$('sv').textContent=save.sens.toFixed(1);persist()"></p><p><label><input type="checkbox" ${save.inv?'checked':''} onchange="save.inv=this.checked;persist()"> Invertir el eje vertical</label></p><p><small><b>Teclado:</b> WASD o flechas para mover · Espacio saltar y planear · arrastrar el ratón o Q/E para la cámara.<br><b>Móvil:</b> joystick izquierdo para andar · arrastra a la derecha para mirar · SALTAR (mantén para planear).</small></p><button onclick="menu()">Volver</button>`;
+}
+function menuOld(){
   playing=false;ov.style.display='flex';let o='';for(let i=1;i<=save.max;i++)o+=`<option value="${i}" ${i===cur?'selected':''}>Nivel ${i}</option>`;
-  $('card').innerHTML=`<h2>Sky Parkour 3D <small>v2 táctil</small></h2><p>Sube lo más alto que puedas: saltos, trampolines, tirolinas y plataformas que se rompen. Gana puntos, supera niveles y mejora a tu personaje en la tienda.</p><p><select id="ls">${o}</select> (${save.max}/10 desbloqueados)</p><button onclick="startSel()">Jugar</button><button class="g" onclick="shopFrom='menu';shop('Tienda','')">Tienda (${save.pts} pts)</button><button class="g" id="rb" onclick="resetAll()">Borrar progreso</button>`;
+  $('card').innerHTML=`<h2>Sky Parkour 3D</h2><p>Sube lo más alto que puedas: saltos, trampolines, tirolinas y plataformas que se rompen. Gana puntos, supera niveles y mejora a tu personaje en la tienda.</p><p><select id="ls">${o}</select> (${save.max}/10 desbloqueados)</p><button onclick="startSel()">Jugar</button><button class="g" onclick="shopFrom='menu';shop('Tienda','')">Tienda (${save.pts} pts)</button><button class="g" id="rb" onclick="resetAll()">Borrar progreso</button>`;
 }
 function shop(t,s){
   shopT=t;shopS=s;ov.style.display='flex';
@@ -192,13 +217,13 @@ function shop(t,s){
   $('card').innerHTML=h;
 }
 function buy(k){const c=40*(save.up[k]+1);if(save.pts>=c&&save.up[k]<5){save.pts-=c;save.up[k]++;persist();wings.visible=save.up.wings>0;shop(shopT,shopS)}}
-function startSel(){cur=+$('ls').value;start(cur)}
-function start(L){cur=L;build(L);spawn();P.maxIdx=0;won=false;playing=true;ov.style.display='none';wings.visible=save.up.wings>0;say(`Nivel ${L}: llega a la plataforma dorada`)}
+function startSel(){saveName();cur=+$('ls').value;start(cur)}
+function start(L){cur=L;build(L);spawn();P.maxIdx=0;won=false;playing=true;inGame=true;ov.style.display='none';wings.visible=save.up.wings>0;say(`Nivel ${L}: llega a la plataforma dorada`);if(TOUCH)setTimeout(()=>say('Izquierda: andar · Derecha: mirar'),2200)}
 function resetAll(){const b=$('rb');if(b.dataset.s){save={max:1,pts:0,up:{spring:0,jump:0,wings:0,speed:0}};cur=1;persist();menu()}else{b.dataset.s=1;b.textContent='¿Seguro? Pulsa otra vez'}}
 $('bm').onclick=menu;
 
 // ---------- bucle ----------
-build(1);spawn();wings.visible=save.up.wings>0;menu();
+build(1);spawn();wings.visible=save.up.wings>0;applySkin();menu();
 const cp=new THREE.Vector3();let last=performance.now(),tm=0;
 function loop(now){
   requestAnimationFrame(loop);
@@ -212,7 +237,7 @@ function loop(now){
   shadow.visible=sh>-1e8;shadow.position.set(p.x,sh+.03,p.z);
   const tx=p.x,ty=p.y+1.4,tz=p.z,D=9,cx=tx+Math.sin(yaw)*Math.cos(pitch)*D,cyy=ty+Math.sin(pitch)*D,cz=tz+Math.cos(yaw)*Math.cos(pitch)*D;
   cp.lerp(new THREE.Vector3(cx,cyy,cz),1-Math.exp(-10*dt));cam.position.copy(cp);cam.lookAt(tx,ty,tz);
-  $('hl').textContent=`Nivel ${lv.L}/10`;$('hh').textContent=`Altura ${Math.max(0,p.y).toFixed(0)} / ${lv.goalY.toFixed(0)} m`;$('hp').textContent=`Puntos ${save.pts}`;
+  $('hl').textContent=`${save.name} · Nivel ${lv.L}/10`;$('hh').textContent=`Altura ${Math.max(0,p.y).toFixed(0)} / ${lv.goalY.toFixed(0)} m`;$('hp').textContent=`Puntos ${save.pts}`;
   ren.render(scene,cam);
 }
 requestAnimationFrame(loop);
