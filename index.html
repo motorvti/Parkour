@@ -22,10 +22,17 @@ canvas{position:fixed;inset:0;display:block}
 .card select{padding:6px;border-radius:8px}
 .up{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #ffffff22}
 small{opacity:.75}
+body{overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.card{touch-action:pan-y}
+#touch{display:none}
+#joy{position:fixed;left:calc(24px + env(safe-area-inset-left,0px));bottom:calc(24px + env(safe-area-inset-bottom,0px));width:130px;height:130px;border-radius:50%;background:rgba(255,255,255,.22);border:2px solid rgba(255,255,255,.5);touch-action:none}
+#knob{position:absolute;left:35px;top:35px;width:60px;height:60px;border-radius:50%;background:rgba(255,255,255,.75);pointer-events:none}
+#jbtn{position:fixed;right:calc(24px + env(safe-area-inset-right,0px));bottom:calc(36px + env(safe-area-inset-bottom,0px));width:100px;height:100px;border-radius:50%;background:rgba(255,194,51,.85);border:2px solid #fff;color:#222;font-weight:800;font-size:14px;touch-action:none}
 </style></head><body>
 <div id="hud"><span id="hl"></span><span id="hh"></span><span id="hp"></span><button id="bm">Menú</button></div>
 <div id="msg"></div>
 <div id="hint">WASD / flechas: mover · ESPACIO: saltar (con alas, mantenlo en el aire para planear) · Arrastra el ratón o Q/E: cámara</div>
+<div id="touch"><div id="joy"><div id="knob"></div></div><button id="jbtn">SALTAR</button></div>
 <div class="ov" id="ov"><div class="card" id="card"></div></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script>
@@ -118,14 +125,26 @@ function respawn(){for(const b of lv.boxes)if(b.crumble){b.on=true;b.t=0;b.mesh.
 const K={};let yaw=0,pitch=.5,drag=false,jb=0;
 addEventListener('keydown',e=>{if(e.code==='Space'&&!K.Space)jb=.15;K[e.code]=1;if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
 addEventListener('keyup',e=>K[e.code]=0);
-ren.domElement.addEventListener('pointerdown',()=>drag=true);
-addEventListener('pointerup',()=>drag=false);
-addEventListener('pointermove',e=>{if(drag){yaw-=e.movementX*.006;pitch=Math.min(1.25,Math.max(.1,pitch+e.movementY*.005))}});
+// cámara: arrastrar (ratón o dedo)
+const cv=ren.domElement;let cpid=null,lx=0,ly=0;cv.style.touchAction='none';
+cv.addEventListener('pointerdown',e=>{if(cpid===null){cpid=e.pointerId;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId)}});
+cv.addEventListener('pointermove',e=>{if(e.pointerId===cpid){yaw-=(e.clientX-lx)*.006;pitch=Math.min(1.25,Math.max(.1,pitch+(e.clientY-ly)*.005));lx=e.clientX;ly=e.clientY}});
+const endc=e=>{if(e.pointerId===cpid)cpid=null};cv.addEventListener('pointerup',endc);cv.addEventListener('pointercancel',endc);
+// controles táctiles: joystick + botón de salto
+const T={x:0,z:0},joy=$('joy'),knob=$('knob'),jbtn=$('jbtn');let jpid=null;
+function jmove(e){const r=joy.getBoundingClientRect(),h=r.width/2;let dx=e.clientX-(r.left+h),dy=e.clientY-(r.top+h);const d=Math.hypot(dx,dy),m=Math.min(d,h);if(d>0){dx*=m/d;dy*=m/d}knob.style.transform=`translate(${dx}px,${dy}px)`;T.x=dx/h;T.z=-dy/h}
+joy.addEventListener('pointerdown',e=>{jpid=e.pointerId;joy.setPointerCapture(e.pointerId);jmove(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===jpid)jmove(e)});
+const jend=e=>{if(e.pointerId===jpid){jpid=null;T.x=T.z=0;knob.style.transform=''}};
+joy.addEventListener('pointerup',jend);joy.addEventListener('pointercancel',jend);
+jbtn.addEventListener('pointerdown',e=>{if(!K.Space)jb=.15;K.Space=1;jbtn.setPointerCapture(e.pointerId)});
+const jup=()=>{K.Space=0};jbtn.addEventListener('pointerup',jup);jbtn.addEventListener('pointercancel',jup);
+if(matchMedia('(pointer:coarse)').matches||'ontouchstart' in window){$('touch').style.display='block';$('hint').style.display='none'}
 
 function update(dt){
   const p=P.p,v=P.v;P.cd-=dt;jb-=dt;P.coy-=dt;
   if(K.KeyQ)yaw+=1.8*dt;if(K.KeyE)yaw-=1.8*dt;
-  const ix=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),iz=(K.KeyW||K.ArrowUp?1:0)-(K.KeyS||K.ArrowDown?1:0),sy=Math.sin(yaw),cy=Math.cos(yaw);
+  const ix=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0)+T.x,iz=(K.KeyW||K.ArrowUp?1:0)-(K.KeyS||K.ArrowDown?1:0)+T.z,sy=Math.sin(yaw),cy=Math.cos(yaw);
   let dx=ix*cy-iz*sy,dz=-ix*sy-iz*cy;const l=Math.hypot(dx,dz);if(l>1){dx/=l;dz/=l}
   gl=false;
   if(P.zip){
