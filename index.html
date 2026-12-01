@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sky Parkour 3D</title>
+<style>
+:root{--ink:#fff;--panel:rgba(14,20,44,.88);--acc:#ffc233}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--panel:rgba(10,14,32,.92)}}
+:root[data-theme="dark"]{--panel:rgba(10,14,32,.92)}
+html,body{height:100%;margin:0;overflow:hidden;font-family:system-ui,sans-serif;background:#8fd3ff;color:var(--ink)}
+canvas{position:fixed;inset:0;display:block}
+#hud{position:fixed;top:calc(8px + env(safe-area-inset-top,0px));left:8px;right:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;pointer-events:none}
+#hud span,#hud button{background:var(--panel);padding:6px 12px;border-radius:10px;font-weight:600;font-size:14px;pointer-events:auto}
+#hud button{border:0;color:var(--ink);margin-left:auto;cursor:pointer}
+#msg{position:fixed;top:25%;left:0;right:0;text-align:center;font-size:24px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none;opacity:0;transition:opacity .3s}
+#hint{position:fixed;bottom:calc(8px + env(safe-area-inset-bottom,0px));left:8px;right:8px;text-align:center;font-size:12px;text-shadow:0 1px 3px #000;pointer-events:none}
+.ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,10,30,.55);padding:16px;box-sizing:border-box}
+.card{background:var(--panel);border-radius:16px;padding:20px 24px;max-width:460px;width:100%;max-height:90vh;overflow:auto}
+.card h2{margin:0 0 8px}
+.card button{background:var(--acc);color:#222;border:0;border-radius:10px;padding:10px 16px;font-weight:700;cursor:pointer;margin:4px 4px 0 0}
+.card button:disabled{opacity:.4;cursor:default}
+.card button.g{background:#444b6a;color:var(--ink)}
+.card select{padding:6px;border-radius:8px}
+.up{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #ffffff22}
+small{opacity:.75}
+</style></head><body>
+<div id="hud"><span id="hl"></span><span id="hh"></span><span id="hp"></span><button id="bm">Menú</button></div>
+<div id="msg"></div>
+<div id="hint">WASD / flechas: mover · ESPACIO: saltar (con alas, mantenlo en el aire para planear) · Arrastra el ratón o Q/E: cámara</div>
+<div class="ov" id="ov"><div class="card" id="card"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),R=(a,b)=>a+Math.random()*(b-a);
+let save={max:1,pts:0,up:{spring:0,jump:0,wings:0,speed:0}};
+try{const s=JSON.parse(localStorage.getItem('skypk2'));if(s&&s.up)save=s}catch(e){}
+const persist=()=>{try{localStorage.setItem('skypk2',JSON.stringify(save))}catch(e){}};
+const UP={spring:['Muelles','Trampolines: +12% de impulso por nivel'],jump:['Potencia de salto','+8% de altura de salto por nivel'],wings:['Alas','Planea manteniendo ESPACIO en el aire'],speed:['Botas veloces','+6% de velocidad por nivel']};
+
+// ---------- escena ----------
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8fd3ff);scene.fog=new THREE.Fog(0x8fd3ff,40,170);
+const cam=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));ren.setSize(innerWidth,innerHeight);document.body.appendChild(ren.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6677aa,.95));
+const sun=new THREE.DirectionalLight(0xffffff,.7);sun.position.set(30,60,20);scene.add(sun);
+addEventListener('resize',()=>{cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();ren.setSize(innerWidth,innerHeight)});
+
+// jugador
+const pm=new THREE.Group(),L1=m=>new THREE.MeshLambertMaterial({color:m});
+const part=(w,h,d,c,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),L1(c));m.position.set(x,y,z);pm.add(m);return m};
+part(.7,.9,.45,0x2979ff,0,.85,0);part(.5,.5,.5,0xffcc99,0,1.55,0);part(.6,.45,.4,0x263238,0,.22,0);part(.5,.1,.1,0xffffff,0,1.6,.26);
+const wings=new THREE.Group(),wl=new THREE.Mesh(new THREE.BoxGeometry(1.3,.06,.55),L1(0xffffff)),wr=wl.clone();
+wl.position.set(-.75,0,0);wr.position.set(.75,0,0);const wlg=new THREE.Group(),wrg=new THREE.Group();wlg.add(wl);wrg.add(wr);wlg.position.set(-.3,1.1,-.3);wrg.position.set(.3,1.1,-.3);wings.add(wlg,wrg);pm.add(wings);
+scene.add(pm);
+const shadow=new THREE.Mesh(new THREE.CircleGeometry(.5,16),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35}));shadow.rotation.x=-Math.PI/2;scene.add(shadow);
+
+// ---------- niveles ----------
+let lv=null;
+function mk(x,y,z,w,h,d,color,o={}){
+  const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),L1(color));m.position.set(x,y-h/2,z);lv.group.add(m);
+  const b={x,z,w,d,top:y,bot:y-h,mesh:m,on:true,idx:lv.boxes.length,my:y-h/2,...o};lv.boxes.push(b);return b}
+function cyl(r,h,c,pos){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,8),L1(c));m.position.copy(pos);lv.group.add(m);return m}
+function build(L){
+  if(lv)scene.remove(lv.group);
+  lv={group:new THREE.Group(),boxes:[],zips:[],L};scene.add(lv.group);
+  const col=new THREE.Color().setHSL(((L*37)%360)/360,.55,.58),base=Math.max(2.4,4.4-L*.2);
+  let x=0,y=0,z=0,h=Math.random()*6.28,pw=7,sp=true;
+  mk(0,0,0,7,1,7,0x58b368,{start:1});
+  const go=(sz,g,dy)=>{const d=g+(pw+sz)/2;x+=Math.sin(h)*d;z+=Math.cos(h)*d;y+=dy;pw=sz};
+  const n=8+L*2;
+  for(let i=0;i<n;i++){
+    h+=R(-.7,.7);const r=Math.random(),sz=base*R(.9,1.15);
+    if(L>=2&&r<.13&&!sp){ // tirolina
+      const dx=Math.sin(h),dz=Math.cos(h),len=10+L*1.2;
+      const A=new THREE.Vector3(x+dx*(pw/2-.7),y+3.4,z+dz*(pw/2-.7)),B=new THREE.Vector3(A.x+dx*len,A.y-2.5,A.z+dz*len),top=B.y-2.1;
+      cyl(.12,A.y-y,0x333344,new THREE.Vector3(A.x,y+(A.y-y)/2,A.z));cyl(.12,B.y-top,0x333344,new THREE.Vector3(B.x,top+(B.y-top)/2,B.z));
+      const c=cyl(.05,A.distanceTo(B),0xffe14d,A.clone().add(B).multiplyScalar(.5));
+      c.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),B.clone().sub(A).normalize());
+      lv.zips.push({A,B,len:A.distanceTo(B),dir:new THREE.Vector3(dx,0,dz)});
+      x=B.x+dx*1.5;z=B.z+dz*1.5;y=top;pw=4.6;mk(x,y,z,4.6,.7,4.6,col);sp=true;
+    }else if(r<.3&&!sp){ // trampolín
+      go(2.4,R(1,2),.3);mk(x,y,z,2.4,.5,2.4,0xff3d71,{tramp:1});
+      go(sz,R(1.5,3),R(4.5,6));mk(x,y,z,sz,.7,sz,col);sp=true;
+    }else{
+      go(sz,Math.min(3.6,.8+R(0,.6+.25*L)),R(.9,1.8));
+      const cr=L>=3&&!sp&&Math.random()<.1+.02*L;
+      mk(x,y,z,sz,.7,sz,cr?0xff9248:col,cr?{crumble:1}:{});sp=false;
+    }
+  }
+  h+=R(-.5,.5);go(5.5,2.5,R(1,1.5));mk(x,y,z,5.5,.8,5.5,0xffd23f,{goal:1});lv.goalY=y;
+  const bc=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,24,10),new THREE.MeshBasicMaterial({color:0xfff2a0,transparent:true,opacity:.6}));bc.position.set(x,y+12,z);lv.group.add(bc);
+  const cg=new THREE.IcosahedronGeometry(1,1),cm=new THREE.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.8});
+  for(let i=0;i<35;i++){const c=new THREE.Mesh(cg,cm),a=R(0,6.28),r=R(35,120);c.scale.set(R(4,9),R(1.2,2),R(3,6));c.position.set(Math.cos(a)*r,R(-10,y+25),Math.sin(a)*r);lv.group.add(c)}
+  const sea=new THREE.Mesh(new THREE.PlaneGeometry(600,600),new THREE.MeshBasicMaterial({color:0x4f9fd8}));sea.rotation.x=-Math.PI/2;sea.position.y=-45;lv.group.add(sea);
+}
+
+// ---------- jugador ----------
+const P={p:new THREE.Vector3(),v:new THREE.Vector3(),g:false,zip:null,zt:0,cd:0,coy:0,ck:null,maxIdx:0};
+const H=1.7,RW=.35;let cur=1,playing=false,won=false,gl=false;
+function spawn(b){b=b||lv.boxes[0];P.ck=b;P.p.set(b.x,b.top+.05,b.z);P.v.set(0,0,0);P.zip=null;P.cd=.3}
+function say(t){const m=$('msg');m.textContent=t;m.style.opacity=1;clearTimeout(say.t);say.t=setTimeout(()=>m.style.opacity=0,1800)}
+function land(b){
+  P.g=true;P.coy=.12;
+  if(b.crumble&&!b.t)b.t=.001;
+  if(b.tramp){P.v.y=22*(1+.12*save.up.spring);P.g=false;b.sq=1}
+  else if(!b.crumble&&!b.start)P.ck=b;
+  if(b.idx>P.maxIdx){P.maxIdx=b.idx;const g=b.tramp?5:b.goal?0:10+2*lv.L;if(g){save.pts+=g;say('+'+g)}}
+  if(b.goal&&!won){won=true;win()}
+}
+const hit=b=>b.on&&Math.abs(P.p.x-b.x)<b.w/2+RW&&Math.abs(P.p.z-b.z)<b.d/2+RW&&P.p.y<b.top&&P.p.y+H>b.bot;
+function move(ax,d){
+  const p=P.p;p[ax]+=d;
+  for(const b of lv.boxes){if(!hit(b))continue;
+    if(ax==='y'){if(d<0){p.y=b.top;P.v.y=0;land(b)}else{p.y=b.bot-H;P.v.y=0}}
+    else{const c=ax==='x'?b.x:b.z,s=ax==='x'?b.w:b.d;p[ax]=d>0?c-s/2-RW:c+s/2+RW;P.v[ax]=0}}
+}
+function respawn(){for(const b of lv.boxes)if(b.crumble){b.on=true;b.t=0;b.mesh.position.set(b.x,b.my,b.z)}spawn(P.ck);say('¡Caíste! Vuelves al último punto seguro')}
+
+// ---------- controles ----------
+const K={};let yaw=0,pitch=.5,drag=false,jb=0;
+addEventListener('keydown',e=>{if(e.code==='Space'&&!K.Space)jb=.15;K[e.code]=1;if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault()});
+addEventListener('keyup',e=>K[e.code]=0);
+ren.domElement.addEventListener('pointerdown',()=>drag=true);
+addEventListener('pointerup',()=>drag=false);
+addEventListener('pointermove',e=>{if(drag){yaw-=e.movementX*.006;pitch=Math.min(1.25,Math.max(.1,pitch+e.movementY*.005))}});
+
+function update(dt){
+  const p=P.p,v=P.v;P.cd-=dt;jb-=dt;P.coy-=dt;
+  if(K.KeyQ)yaw+=1.8*dt;if(K.KeyE)yaw-=1.8*dt;
+  const ix=(K.KeyD||K.ArrowRight?1:0)-(K.KeyA||K.ArrowLeft?1:0),iz=(K.KeyW||K.ArrowUp?1:0)-(K.KeyS||K.ArrowDown?1:0),sy=Math.sin(yaw),cy=Math.cos(yaw);
+  let dx=ix*cy-iz*sy,dz=-ix*sy-iz*cy;const l=Math.hypot(dx,dz);if(l>1){dx/=l;dz/=l}
+  gl=false;
+  if(P.zip){
+    const z=P.zip;P.zt+=12*dt/z.len;
+    p.lerpVectors(z.A,z.B,Math.min(1,P.zt));p.y-=1.9;
+    if(jb>0){jb=0;P.zip=null;P.cd=.6;v.set(z.dir.x*7,9,z.dir.z*7)}
+    else if(P.zt>=1){P.zip=null;P.cd=.6;v.set(z.dir.x*6,3,z.dir.z*6)}
+  }else{
+    const sp=7*(1+.06*save.up.speed),ac=P.g?16:5,k=Math.min(1,ac*dt);
+    v.x+=(dx*sp-v.x)*k;v.z+=(dz*sp-v.z)*k;
+    if(jb>0&&(P.g||P.coy>0)){v.y=12*(1+.08*save.up.jump);P.g=false;P.coy=0;jb=0}
+    v.y=Math.max(-40,v.y-28*dt);
+    if(K.Space&&v.y<0&&save.up.wings>0&&!P.g){v.y=Math.max(v.y,-(6.2-save.up.wings));gl=true}
+    P.g=false;move('x',v.x*dt);move('z',v.z*dt);move('y',v.y*dt);
+    if(P.cd<=0)for(const z of lv.zips){
+      const AB=z.B.clone().sub(z.A),hp=new THREE.Vector3(p.x,p.y+1.8,p.z);
+      const t=Math.min(1,Math.max(0,hp.clone().sub(z.A).dot(AB)/(z.len*z.len)));
+      if(hp.distanceTo(z.A.clone().add(AB.multiplyScalar(t)))<1&&!P.g){P.zip=z;P.zt=t;jb=0;if(!z.got){z.got=1;save.pts+=30;say('Tirolina +30')}break}
+    }
+    if(p.y<P.ck.top-14)respawn();
+  }
+  for(const b of lv.boxes){
+    if(b.t>0){b.t+=dt;if(b.on){b.mesh.position.x=b.x+Math.sin(b.t*60)*.06;if(b.t>.7)b.on=false}else b.mesh.position.y-=18*dt}
+    if(b.sq>0){b.sq=Math.max(0,b.sq-dt*3);b.mesh.scale.y=1-.5*Math.sin(b.sq*Math.PI)}
+  }
+}
+function win(){
+  const bonus=100*lv.L;save.pts+=bonus;const done=cur===10;
+  if(!done){cur++;save.max=Math.max(save.max,cur)}
+  persist();playing=false;shopFrom='win';
+  shop(done?'¡Completaste los 10 niveles!':`¡Nivel ${lv.L} completado!`,`Bonus de nivel: +${bonus} puntos`);
+}
+
+// ---------- menús ----------
+let shopFrom='menu',shopT='',shopS='';const ov=$('ov');
+function menu(){
+  playing=false;ov.style.display='flex';let o='';for(let i=1;i<=save.max;i++)o+=`<option value="${i}" ${i===cur?'selected':''}>Nivel ${i}</option>`;
+  $('card').innerHTML=`<h2>Sky Parkour 3D</h2><p>Sube lo más alto que puedas: saltos, trampolines, tirolinas y plataformas que se rompen. Gana puntos, supera niveles y mejora a tu personaje en la tienda.</p><p><select id="ls">${o}</select> (${save.max}/10 desbloqueados)</p><button onclick="startSel()">Jugar</button><button class="g" onclick="shopFrom='menu';shop('Tienda','')">Tienda (${save.pts} pts)</button><button class="g" id="rb" onclick="resetAll()">Borrar progreso</button>`;
+}
+function shop(t,s){
+  shopT=t;shopS=s;ov.style.display='flex';
+  let h=`<h2>${t}</h2><p>${s?s+'<br>':''}Puntos: <b>${save.pts}</b></p>`;
+  for(const k in UP){const l=save.up[k],c=40*(l+1);h+=`<div class="up"><div><b>${UP[k][0]}</b> · nivel ${l}/5<br><small>${UP[k][1]}</small></div><button ${l>=5||save.pts<c?'disabled':''} onclick="buy('${k}')">${l>=5?'MAX':c+' pts'}</button></div>`}
+  h+=shopFrom==='win'?`<button onclick="start(cur)">${t.includes('10 niveles')?'Rejugar nivel 10':'Empezar nivel '+cur}</button>`:`<button onclick="menu()">Volver</button>`;
+  $('card').innerHTML=h;
+}
+function buy(k){const c=40*(save.up[k]+1);if(save.pts>=c&&save.up[k]<5){save.pts-=c;save.up[k]++;persist();wings.visible=save.up.wings>0;shop(shopT,shopS)}}
+function startSel(){cur=+$('ls').value;start(cur)}
+function start(L){cur=L;build(L);spawn();P.maxIdx=0;won=false;playing=true;ov.style.display='none';wings.visible=save.up.wings>0;say(`Nivel ${L}: llega a la plataforma dorada`)}
+function resetAll(){const b=$('rb');if(b.dataset.s){save={max:1,pts:0,up:{spring:0,jump:0,wings:0,speed:0}};cur=1;persist();menu()}else{b.dataset.s=1;b.textContent='¿Seguro? Pulsa otra vez'}}
+$('bm').onclick=menu;
+
+// ---------- bucle ----------
+build(1);spawn();wings.visible=save.up.wings>0;menu();
+const cp=new THREE.Vector3();let last=performance.now(),tm=0;
+function loop(now){
+  requestAnimationFrame(loop);
+  const dt=Math.min(.05,(now-last)/1000);last=now;tm+=dt;
+  if(playing)update(dt);
+  const p=P.p,v=P.v;pm.position.copy(p);
+  if(Math.hypot(v.x,v.z)>.5&&!P.zip)pm.rotation.y=Math.atan2(v.x,v.z);
+  if(P.zip){pm.rotation.y=Math.atan2(P.zip.dir.x,P.zip.dir.z);pm.rotation.x=0}
+  const f=gl?Math.sin(tm*18)*.3:(P.g?.1:.5);wlg.rotation.z=f;wrg.rotation.z=-f;
+  let sh=-1e9;for(const b of lv.boxes)if(b.on&&b.top<=p.y+.3&&Math.abs(p.x-b.x)<b.w/2&&Math.abs(p.z-b.z)<b.d/2&&b.top>sh)sh=b.top;
+  shadow.visible=sh>-1e8;shadow.position.set(p.x,sh+.03,p.z);
+  const tx=p.x,ty=p.y+1.4,tz=p.z,D=9,cx=tx+Math.sin(yaw)*Math.cos(pitch)*D,cyy=ty+Math.sin(pitch)*D,cz=tz+Math.cos(yaw)*Math.cos(pitch)*D;
+  cp.lerp(new THREE.Vector3(cx,cyy,cz),1-Math.exp(-10*dt));cam.position.copy(cp);cam.lookAt(tx,ty,tz);
+  $('hl').textContent=`Nivel ${lv.L}/10`;$('hh').textContent=`Altura ${Math.max(0,p.y).toFixed(0)} / ${lv.goalY.toFixed(0)} m`;$('hp').textContent=`Puntos ${save.pts}`;
+  ren.render(scene,cam);
+}
+requestAnimationFrame(loop);
+</script></body></html>
